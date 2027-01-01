@@ -20,7 +20,7 @@ def blocked(fn, *args):
 for address in ("127.0.0.1", "224.1.1.1", "0.0.0.0"):
     blocked(p.address, address)
 assert p.address("192.0.2.10") == "192.0.2.10"
-for role, addr in (("relay", "*:443"), ("relay", "[::]:8444"),
+for role, addr in (("relay", "*:1080"), ("exit", "127.0.0.1:1080"), ("relay", "*:443"), ("relay", "[::]:8444"),
                    ("exit", "0.0.0.0:1194"), ("exit", "127.0.0.1:1194")):
     with patch.object(p, "run", return_value=f"tcp LISTEN 0 128 {addr} *:*"):
         blocked(p.check_sockets, role)
@@ -75,13 +75,14 @@ main --check <<< $'1\n192.0.2.10\n198.51.100.20'
 main <<< $'1\n192.0.2.10\n198.51.100.20\ncancel'
 [[ ! -e $base && $(wc -l < "$scratch/events") == 2 ]]
 for role in relay exit; do
-    if [[ $role == exit ]]; then dependency=vpn8444.service; else dependency=relay8444-filter.service; fi
+    if [[ $role == exit ]]; then dependency=vpn8444.service; extra=(socks1080.service); else dependency=relay8444-filter.service; extra=(); fi
     set +e
     ( set -e; trap cleanup EXIT; prepare; activate )
     result=$?
     set -e
     [[ $result != 0 ]]
-    grep -qx "stop backhaul8444.service $dependency" "$scratch/events"
+    [[ ! -e $units/socks1080.service ]]
+    grep -qx "stop backhaul8444.service $dependency${extra[*]:+ ${extra[*]}}" "$scratch/events"
     [[ ! -e $units/backhaul8444.service && ! -e $units/$dependency ]]
     [[ $(cat "$units/backhaul.service") == existing ]]
     rmdir "$base"
@@ -93,6 +94,7 @@ echo 'Cancellation and both rollback paths passed.'
 check_baseline() { :; }
 listening() { echo "listener $*" >> "$scratch/events"; }
 connected() { :; }
+python3() { [[ $* == '-B socks.py local' ]]; }
 sleep() { :; }
 ip() { echo '10.84.44.0/24 dev tun8444'; }
 iptables() {
@@ -104,14 +106,16 @@ systemctl() {
     if [[ $* == 'start vpn8444.service' ]]; then touch "$scratch/nat-active"; fi
 }
 for role in relay exit; do
-    if [[ $role == exit ]]; then dependency=vpn8444.service; else dependency=relay8444-filter.service; fi
+    if [[ $role == exit ]]; then dependency=vpn8444.service; extra=(socks1080.service); else dependency=relay8444-filter.service; extra=(); fi
     ( prepare; activate )
     [[ -s $units/backhaul8444.service && -s $units/$dependency ]]
     grep -qx "start $dependency" "$scratch/events"
+    if [[ $role == exit ]]; then rm -- "$units/socks1080.service"; fi
     rm -- "$units/backhaul8444.service" "$units/$dependency"
     rmdir "$base"
 done
 grep -qx 'listener 127.0.0.1 1194' "$scratch/events"
 grep -qx 'listener 192.0.2.10 443' "$scratch/events"
-grep -qx 'enable backhaul8444.service vpn8444.service' "$scratch/events"
+grep -qx 'listener 127.0.0.1 1080' "$scratch/events"
+grep -qx 'enable backhaul8444.service vpn8444.service socks1080.service' "$scratch/events"
 echo 'Both simulated activations passed.'

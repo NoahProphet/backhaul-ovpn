@@ -37,3 +37,9 @@ tunnel8444-import/
 .keys.*
 .issue.*
 !examples/phone.ovpn.example
+
+socks5.json
+socks5.json.*
+!examples/socks5.json.example
+accounts.db
+danted

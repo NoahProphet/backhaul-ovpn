@@ -1,0 +1,6 @@
+{
+  "host": "192.0.2.10",
+  "port": 1080,
+  "username": "YOUR_GENERATED_USERNAME",
+  "password": "YOUR_GENERATED_PASSWORD"
+}

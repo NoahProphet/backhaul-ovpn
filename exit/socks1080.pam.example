@@ -1,0 +1,2 @@
+auth required pam_userdb.so db=/etc/tunnel8444/proxy/accounts crypt=crypt
+account required pam_permit.so

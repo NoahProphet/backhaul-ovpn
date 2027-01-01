@@ -28,7 +28,7 @@ def address(value):
 
 
 def check_sockets(role):
-    ports = {"443", "8444"} if role == "relay" else {"1194"}
+    ports = {"443", "8444", "1080"} if role == "relay" else {"1194", "1080"}
     for row in run("ss", "-Hlnptu").splitlines():
         fields = row.split()
         host, port = fields[4].rsplit(":", 1)
@@ -37,17 +37,17 @@ def check_sockets(role):
         owner = re.findall(r'"([^"]+)",pid=(\d+)', row)
         print(f"{fields[0]} {host}:{port} {owner or 'unknown owner'}", flush=True)
         if fields[0] == "tcp":
-            require(role == "exit" and host not in ("*", "[::]", "0.0.0.0", "127.0.0.1"),
+            require(role == "exit" and port != "1080" and host not in ("*", "[::]", "0.0.0.0", "127.0.0.1"),
                     f"TCP {host}:{port} already in use. Keep the existing listener running.")
     for row in run("ss", "-Htn", "state", "established").splitlines():
         host, port = row.split()[2].rsplit(":", 1)
-        if port in ports and (role == "relay" or host == "127.0.0.1"):
+        if port in ports and (role == "relay" or port == "1080" or host == "127.0.0.1"):
             raise SystemExit(f"Active connection still uses local TCP {host}:{port}.")
 
 
 def check_backhaul(role):
     """A disconnected relay may reserve a published port before it starts listening."""
-    wanted = {443, 8444} if role == "relay" else {1194}
+    wanted = {443, 8444, 1080} if role == "relay" else {1194, 1080}
     for proc in Path("/proc").glob("[0-9]*"):
         try:
             if "backhaul" not in (proc / "comm").read_text().lower():
@@ -81,7 +81,7 @@ def check_firewall(role, bootstrap=False):
     rules = run("iptables-save")
     require("vpn8444" not in rules and "tun8444" not in rules and "10.84.44." not in rules,
             "Existing firewall rule references the requested VPN.")
-    ports = {443, 8444} if role == "relay" else {1194}
+    ports = {443, 8444, 1080} if role == "relay" else {1194, 1080}
     for line in rules.splitlines():
         if not line.startswith("-A ") or " -p udp " in line:
             continue
@@ -131,7 +131,7 @@ def check_containers(role):
             continue
         published = run(engine, "ps", "-a", "--format", "{{.Ports}}")
         for low, high in re.findall(r":(\d+)(?:-(\d+))?->[\d-]+/tcp", published):
-            for port in ([443, 8444] if role == "relay" else [1194]):
+            for port in ([443, 8444, 1080] if role == "relay" else [1194, 1080]):
                 require(not int(low) <= port <= int(high or low),
                         f"{engine} has a published TCP mapping on {port}.")
 
@@ -147,6 +147,8 @@ def main():
     args = parser.parse_args()
     require(args.relay_ip != args.exit_ip, "Use two different host addresses.")
     units = ["backhaul8444", "relay8444-filter" if args.role == "relay" else "vpn8444"]
+    if args.role == "exit":
+        units.append("socks1080")
     for name in units:
         unit = name + ".service"
         state = run("systemctl", "show", unit, "-p", "LoadState", "--value").strip()

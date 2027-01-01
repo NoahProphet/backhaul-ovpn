@@ -20,7 +20,8 @@ FILES = (
     "make-client.sh", "agent-host.sh", "agent-test.py",
     "relay/server.toml.example", "relay/relay8444-filter.service", "relay/backhaul8444.service",
     "exit/client.toml.example", "exit/vpn.conf.example", "exit/backhaul8444.service",
-    "exit/vpn8444.service",
+    "exit/vpn8444.service", "exit/socks1080.service", "exit/socks1080.conf.example",
+    "exit/socks1080.pam.example", "setup-socks.sh", "socks.py",
 )
 PROBE = r"""
 import json, sys
@@ -158,7 +159,20 @@ def inventory(a, b):
     return states[0]
 
 
-def save_profile(data):
+def validate_proxy(raw, relay):
+    try:
+        account = json.loads(raw)
+    except (ValueError, UnicodeError):
+        raise Stop("Invalid SOCKS credentials stream.") from None
+    if (not isinstance(account, dict) or set(account) != {"host", "port", "username", "password"}
+            or account["host"] != relay or account["port"] != 1080
+            or not isinstance(account["username"], str) or not isinstance(account["password"], str)
+            or not re.fullmatch(r"proxy-[a-f0-9]{10}", account["username"])
+            or not re.fullmatch(r"[a-f0-9]{40}", account["password"])):
+        raise Stop("Unexpected SOCKS endpoint or login format.")
+
+
+def save_profile(data, proxy):
     if not data.startswith(b"client\n") or not data.rstrip().endswith(b"</key>"):
         raise Stop("Unexpected profile stream. Check the SSH shell for extra output.")
     for tag in (b"tls-crypt", b"ca", b"cert", b"key"):
@@ -169,7 +183,10 @@ def save_profile(data):
     try:
         with profile.open("xb") as file:
             file.write(data)
+        with (folder / "socks5.json").open("xb") as file:
+            file.write(proxy)
     except BaseException:
+        (folder / "socks5.json").unlink(missing_ok=True)
         profile.unlink(missing_ok=True)
         folder.rmdir()
         raise
@@ -214,8 +231,14 @@ def deploy(a, b, check=False):
     if check:
         print("Existing pair passed service, routing and WSS checks.")
         return
-    path = save_profile(b.call("profile", private=True))
+    login = b.call("socks", private=True)
+    validate_proxy(login, a.args[0])
+    path = save_profile(b.call("profile", private=True), login)
     print(f"Private profile: {path}", flush=True)
+    print(f"Private SOCKS5 settings: {path.with_name('socks5.json')}", flush=True)
+    a.call("socks-test", login, private=True)
+    del login
+    print("Verified SOCKS5 via Iran: required login, private-target denial and public IPv4 egress.")
     b.call("test")
     print("Verified OpenVPN through the relay, DNS and German IPv4 egress.")
 

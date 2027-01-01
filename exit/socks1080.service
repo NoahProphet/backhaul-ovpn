@@ -1,0 +1,26 @@
+[Unit]
+Description=Dedicated authenticated SOCKS5 for Backhaul TCP 1080
+Wants=network-online.target
+After=network-online.target
+Before=backhaul8444.service
+
+[Service]
+Type=simple
+WorkingDirectory=/etc/tunnel8444/proxy
+RuntimeDirectory=socks1080
+ExecStartPre=/etc/tunnel8444/proxy/danted -V -f /etc/tunnel8444/proxy/danted.conf
+ExecStart=/etc/tunnel8444/proxy/danted -f /etc/tunnel8444/proxy/danted.conf -p /run/socks1080/danted.pid
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectHome=true
+ProtectSystem=strict
+PrivateTmp=true
+PrivateDevices=true
+# Dante can choose sockd or the explicit rule name. Isolate PAM from host logins.
+BindReadOnlyPaths=/etc/tunnel8444/proxy/pam:/etc/pam.d
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

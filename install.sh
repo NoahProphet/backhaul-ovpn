@@ -13,6 +13,7 @@ service=backhaul8444.service
 network=10.84.44.0/24
 stage=
 created=()
+extra=()
 owned_dir=false
 route_added=false
 started=false
@@ -29,9 +30,10 @@ ask() {
 choose() {
     echo '1) Iran (relay)      2) Germany (VPN exit)'
     ask country 'Server [1/2]'
+    extra=()
     case ${country,,} in
         1|iran|relay) role=relay; dependency=relay8444-filter.service; binary=backhaul ;;
-        2|germany|exit) role=exit; dependency=vpn8444.service; binary=verified-client ;;
+        2|germany|exit) role=exit; dependency=vpn8444.service; extra=(socks1080.service); binary=verified-client ;;
         *) die 'Choose Iran or Germany.' ;;
     esac
     ask relay_ip 'Iran IPv4 assigned to the relay (WSS and phone endpoint)'
@@ -47,7 +49,7 @@ dependencies() {
     local commands=(python3 systemctl systemd-analyze ss ip openssl curl sha256sum
                     tar iptables iptables-save nft flock runuser timeout)
     if [[ $role == exit ]]; then
-        commands+=(openvpn ufw go)
+        commands+=(openvpn ufw go perl dpkg-deb)
     fi
     local cmd
     for cmd in "${commands[@]}"; do
@@ -62,6 +64,8 @@ dependencies() {
     fi
     [[ -x /usr/sbin/iptables ]] || die 'Expected /usr/sbin/iptables.'
     if [[ $role == exit ]]; then
+        perl -MDB_File -e 1 || die 'Missing Perl DB_File. Install perl.'
+        [[ -f /lib/x86_64-linux-gnu/security/pam_userdb.so ]] || die 'Missing pam_userdb.'
         [[ -x /usr/sbin/openvpn ]] || die 'Expected /usr/sbin/openvpn.'
         openvpn --version | grep '^OpenVPN 2\.6\.' >/dev/null || die 'Expected OpenVPN 2.6.x.'
     fi
@@ -70,7 +74,7 @@ dependencies() {
 preflight() {
     [[ ! -e $base && ! -L $base ]] || die "$base exists. No upgrade or overwrite allowed."
     local name
-    for name in "$dependency" "$service"; do
+    for name in "$dependency" "${extra[@]}" "$service"; do
         [[ ! -e $units/$name && ! -L $units/$name && ! -L $units/multi-user.target.wants/$name ]] ||
             die "Reserved unit path already exists for $name."
     done
@@ -127,7 +131,7 @@ cleanup() {
             systemctl disable --no-reload "${enable_units[@]}" || failed=true
         fi
         if [[ $started == true ]]; then
-            systemctl stop "$service" "$dependency" || failed=true
+            systemctl stop "$service" "$dependency" "${extra[@]}" || failed=true
         fi
         if [[ $route_added == true ]]; then
             ufw route delete allow in on tun8444 out on "$uplink" from "$network" to any || failed=true
@@ -192,6 +196,7 @@ prepare() {
         cp -p /etc/ufw/user.rules "$base/prior.ufw"
         install -m 0600 "$incoming/shared" "$incoming/wss.crt" "$base/"
         install -d -m 0700 "$base/trust-empty"
+        bash setup-socks.sh "$relay_ip" "$uplink"
         install -m 0600 exit/vpn.conf.example "$base/vpn.conf"
         printf 'UPLINK=%s\n' "$uplink" > "$base/exit.env"
     fi
@@ -200,7 +205,7 @@ prepare() {
     if [[ $role == exit ]]; then
         (cd "$base" && openvpn --config vpn.conf --show-ciphers >/dev/null)
     fi
-    SYSTEMD_UNIT_PATH="$repo/$role:" systemd-analyze verify "$role/$dependency" "$role/$service"
+    SYSTEMD_UNIT_PATH="$repo/$role:" systemd-analyze verify "$role/"*.service
 }
 
 wait_for() {
@@ -226,7 +231,7 @@ connected() {
 activate() {
     local name
     # Use exclusive creation even if another installer appeared during the build.
-    for name in "$dependency" "$service"; do
+    for name in "$dependency" "${extra[@]}" "$service"; do
         (set -C; : > "$units/$name")
         created+=("$units/$name")
         install -m 0644 "$role/$name" "$units/$name"
@@ -246,6 +251,9 @@ activate() {
     if [[ $role == relay ]]; then
         iptables -w -C INPUT -d "$relay_ip" -p tcp --dport 443 ! -s "$exit_ip" -j DROP
     else
+        systemctl start socks1080.service
+        wait_for listening 127.0.0.1 1080
+        python3 -B socks.py local
         wait_for listening 127.0.0.1 1194
         ip -4 route show dev tun8444 | grep -F "$network" >/dev/null
         iptables -w -t nat -C POSTROUTING -s "$network" -o "$uplink" -m comment --comment vpn8444 -j MASQUERADE
@@ -263,7 +271,7 @@ activate() {
     systemctl is-active --quiet "$service"
     check_baseline
     enable_units=("$service")
-    if [[ $role == exit ]]; then enable_units+=("$dependency"); fi
+    if [[ $role == exit ]]; then enable_units+=("$dependency" "${extra[@]}"); fi
     enable_attempted=true
     systemctl enable "${enable_units[@]}"
     for name in "${enable_units[@]}"; do systemctl is-enabled --quiet "$name"; done
@@ -279,10 +287,10 @@ main() {
     preflight
     echo "Dedicated files: $base, $units/$service and $units/$dependency"
     if [[ $role == relay ]]; then
-        echo "Iran: $relay_ip:443 TCP restricted to $exit_ip, $relay_ip:8444 TCP for clients."
+        echo "Iran: $relay_ip:443 TCP restricted to $exit_ip, $relay_ip:8444 for OpenVPN and $relay_ip:1080 for authenticated SOCKS5 (TCP, cleartext login to Iran)."
         echo 'Confirm provider access and check any external firewall or port reservation.'
     else
-        echo "Germany: WSS to $relay_ip:443, TCP 127.0.0.1:1194, $network on tun8444."
+        echo "Germany: WSS to $relay_ip:443, loopback TCP 1194 and SOCKS5 1080, $network on tun8444."
         echo "Add one UFW forwarding allowance and scoped masquerade through $uplink."
         echo "Required source IP at Iran: $exit_ip. Transfer directory: $incoming"
     fi
@@ -309,7 +317,7 @@ main() {
     if [[ $role == relay ]]; then
         echo 'Next: transfer wss.crt and shared privately, then install Germany (INSTALL.md).'
     else
-        echo 'Next: confirm Iran is listening on 8444 and test a device as described in README.md.'
+        echo 'Next: confirm Iran is listening on 8444 and 1080 and test a device as described in README.md.'
     fi
 }
 

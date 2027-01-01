@@ -18,13 +18,15 @@ sudo bash install.sh --check
 | Germany IPv4 | Public source allowed on TCP 443 | Same public egress IP observed by Iran |
 | Uplink | No prompt | Interface used to reach Iran and the Internet, e.g. eth0 |
 
-The fixed layout reserves Iran TCP 443 and 8444, Germany TCP 127.0.0.1:1194, tun8444 and 10.84.44.0/24. UDP 1194 may coexist. Existing 8443/9443 mappings stay separate. If the checker reports a conflict, keep the existing service running and review the [manual alternative](MANUAL.md). The installer never selects a different endpoint on its own.
+The fixed layout reserves Iran TCP 443, 8444 and 1080, Germany TCP 127.0.0.1:1194 and 127.0.0.1:1080, tun8444 and 10.84.44.0/24. UDP 1194 may coexist. Existing 8443/9443 mappings stay separate. If the checker reports a conflict, keep the existing service running and review the [manual alternative](MANUAL.md). The installer never selects a different endpoint on its own.
 
-**Prerequisites.** Follow [manual section 1](MANUAL.md#1-check-for-conflicts-and-save-the-baseline) for package review. Both hosts also need nftables for inspection, Bash, sudo, util-linux and Python 3.11+ with tomllib. Germany needs OpenVPN 2.6, Go, TUN, active UFW and IPv4 forwarding already enabled. Review the [forwarding step](MANUAL.md#4-prepare-b-the-vpn-exit) first if needed. Iran uses an ACCEPT input policy and inactive UFW. The installer does not install packages, enable forwarding, change a default policy or switch firewall managers.
+**Prerequisites.** Follow [manual section 1](MANUAL.md#1-check-for-conflicts-and-save-the-baseline) for package review. Both hosts also need nftables for inspection, Bash, sudo, util-linux and Python 3.11+ with tomllib. Germany needs OpenVPN 2.6, Go, Perl with DB_File, libwrap0, libpam-modules, TUN, active UFW and IPv4 forwarding already enabled. Review the [forwarding step](MANUAL.md#4-prepare-b-the-vpn-exit) first if needed. Iran uses an ACCEPT input policy and inactive UFW. The installer does not install packages, enable forwarding, change a default policy or switch firewall managers.
 
 **Preflight limits.** Review provider rules, separate network namespaces, dormant or custom tunnel configurations and reverse proxies before confirming. Check that the selected subnet is available at client sites. The [local checker](preflight.py) inspects sockets, existing service paths, active Backhaul configurations with recognized config arguments, container port publications, iptables rules, nftables table names, routes and host-specific prerequisites. A clean local check cannot determine provider policies, a remote NAT address, or a future listener. An unsupported layout can stop the install for manual review.
 
 ## 2. Install Iran first
+
+Reserve Iran TCP 1080 for trusted SOCKS5 clients. Apply a provider source allowlist. The shared WSS tunnel encrypts the server-to-server connection only. See [SOCKS5](SOCKS5.md) for the private login and test.
 
 ```bash
 sudo bash install.sh
@@ -57,7 +59,7 @@ sudo bash install.sh
 
 Choose **2**, enter the same addresses and the uplink, then confirm **INSTALL**. Germany checks the certificate and relay IPv4 over TCP 443, builds the verified client, and generates its own VPN CA and server credentials. It adds one UFW forwarding allowance and starts vpn8444, whose systemd unit owns the scoped NAT rule. It checks TCP loopback, the new route, NAT, and the new client's established connection to Iran before enabling startup.
 
-Check a new SSH session to both hosts. On Iran run `sudo ss -lntp 'sport = :8444'` after Germany connects. Follow [end-to-end verification](README.md#verify-the-path), [device issuance](README.md#issue-a-device-profile) and the [certificate maintenance notes](MANUAL.md#5-verify-issue-and-maintain). A TCP connection alone cannot prove VPN egress. After confirming the path and backing up the private material, delete the two temporary copies on Germany.
+Check a new SSH session to both hosts. On Iran run `sudo ss -lntp '( sport = :8444 or sport = :1080 )'` after Germany connects. Follow [end-to-end verification](README.md#verify-the-path), [device issuance](README.md#issue-a-device-profile) and the [certificate maintenance notes](MANUAL.md#5-verify-issue-and-maintain). A TCP connection alone cannot prove VPN egress. After confirming the path and backing up the private material, delete the two temporary copies on Germany.
 
 ```bash
 sudo rm -- /root/tunnel8444-import/shared /root/tunnel8444-import/wss.crt

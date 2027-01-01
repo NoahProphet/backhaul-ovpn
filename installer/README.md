@@ -23,9 +23,16 @@ sudo bash install.sh --check
 
 Both hosts must pass. If a port is busy, leave its owner running. Review the [conflict report and recovery steps](../INSTALL.md#conflict-and-failure-behavior) before retrying.
 
+On Germany install the private SOCKS backend prerequisites along with the VPN dependencies. If Dante isn't installed, the setup extracts the binary from Ubuntu's dante-server archive. The Ubuntu universe repository must be available.
+
+```bash
+sudo apt-get update
+sudo apt-get install --no-install-recommends perl libpam-modules libwrap0
+```
+
 ## 2. Install Iran
 
-Allow TCP 443 from Germany and TCP 8444 from clients at the provider. Run the command below, select **1**, repeat the IPs and type **INSTALL**.
+Allow TCP 443 from Germany, TCP 8444 from VPN clients and TCP 1080 from trusted SOCKS clients at the provider. Run the command below, select **1**, repeat the IPs and type **INSTALL**.
 
 ```bash
 sudo bash install.sh
@@ -52,10 +59,11 @@ Select **2**, enter both IPs and the uplink, then type **INSTALL**. Germany chec
 
 ```bash
 sudo bash install.sh
-systemctl is-active vpn8444 backhaul8444
-sudo ss -lntp 'sport = :1194'
+systemctl is-active vpn8444 socks1080 backhaul8444
+sudo python3 -B socks.py local
+sudo ss -lntp '( sport = :1194 or sport = :1080 )'
 ```
 
-Expect two active services and TCP 1194 on loopback. On Iran, check `sudo ss -lntp 'sport = :8444'`. Then [issue the first profile](../README.md#issue-a-device-profile), [test the exit IP](../README.md#verify-the-path) and [remove the temporary copies](../INSTALL.md#4-install-germany-and-verify).
+Expect three active services and TCP 1194 and 1080 on loopback. [Get your SOCKS5 login](../SOCKS5.md#retrieve-the-login). On Iran, check `sudo ss -lntp '( sport = :8444 or sport = :1080 )'`. Then [issue the first profile](../README.md#issue-a-device-profile), [test the exit IP](../README.md#verify-the-path) and [remove the temporary copies](../INSTALL.md#4-install-germany-and-verify).
 
 If startup fails, the installer attempts to undo changes on that host and keeps the private files for inspection. Check [recovery](../INSTALL.md#conflict-and-failure-behavior) before retrying.

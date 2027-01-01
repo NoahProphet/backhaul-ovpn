@@ -2,6 +2,7 @@
 import argparse
 from contextlib import redirect_stdout, redirect_stderr
 import io
+import json
 import os
 from pathlib import Path
 import shutil
@@ -12,12 +13,18 @@ import unittest
 from unittest.mock import patch
 
 import deploy
+import socks
+import tomllib
 
 # Synthetic markers only; never use deployment inputs as fixtures.
 TRANSFER = b"ab" * 32 + b"\n-----BEGIN CERTIFICATE-----\nZHVtbXk=\n-----END CERTIFICATE-----\n"
 PROFILE = b"client\n" + b"".join(
     b"<%s>\nfixture\n</%s>\n\n" % (tag, tag) for tag in [b"tls-crypt", b"ca", b"cert", b"key"]
 )
+
+
+PROXY = json.dumps({"host": "8.8.8.8", "port": 1080, "username": "proxy-" + "0"*10,
+                    "password": "f"*40}).encode()
 
 
 class FakeHost:
@@ -47,12 +54,82 @@ class FakeHost:
 
     def call(self, action, data=b"", private=False):
         self.record(action)
-        if action in ("export", "import", "profile"):
+        if action in ("export", "import", "profile", "socks", "socks-test"):
             if not private:
                 raise AssertionError("Private operation not marked private")
         if action == "import" and data != TRANSFER:
             raise AssertionError("Wrong deployment transfer")
-        return {"export": TRANSFER, "profile": PROFILE, "verify": self.fingerprint}.get(action, b"")
+        if action == "socks-test" and (data != PROXY or self.role != "relay"):
+            raise AssertionError("Wrong credentials or SOCKS test location")
+        return {"socks": PROXY, "export": TRANSFER, "profile": PROFILE, "verify": self.fingerprint}.get(action, b"")
+
+
+class SocksTests(unittest.TestCase):
+    def test_tunnel_mappings_and_listener(self):
+        relay = tomllib.loads((deploy.ROOT / "relay/server.toml.example").read_text())
+        self.assertEqual(relay["server"]["ports"], [
+            "RELAY_IPV4:8444=127.0.0.1:1194", "RELAY_IPV4:1080=127.0.0.1:1080"])
+        rules = (deploy.ROOT / "exit/socks1080.conf.example").read_text()
+        self.assertIn("internal: 127.0.0.1 port = 1080", rules)
+        self.assertIn("socksmethod: pam.username", rules)
+        self.assertNotIn("socksmethod: none", rules)
+        self.assertIn("to: 169.254.0.0/16", rules)
+        self.assertIn("to: 127.0.0.0/8", rules)
+        self.assertIn("command: connect", rules)
+        self.assertNotIn("udpassociate", rules)
+
+    def test_local_checks_fail_closed(self):
+        # Split every reply into single bytes to exercise short reads over the tunnel.
+        def fake_connection(reply):
+            stream = io.BytesIO()
+            stream.sendall = unittest.mock.Mock()
+            stream.recv = unittest.mock.Mock()
+            stream.recv.side_effect = [bytes([byte]) for byte in reply] + [b""]
+            return stream
+
+        denied = b"\x05\xff"
+        wrong = b"\x05\x02\x01\x01"
+        valid = b"\x05\x02\x01\x00"
+        blocked = b"\x05\x02\x00\x01"
+        for replies, passes in (
+            ([denied, wrong, valid+blocked], True),
+            ([b"\x05\x00"], False),
+            ([denied, valid], False),
+            ([denied, wrong, wrong], False),
+            ([denied, wrong, valid+b"\x05\x00\x00\x01"+bytes(6)], False),
+            ([denied, wrong, valid+b"\x05"], False),
+        ):
+            sockets = [fake_connection(x) for x in replies]
+            with patch.object(socks.socket, "create_connection", side_effect=sockets):
+                if passes:
+                    socks.verify("127.0.0.1", json.loads(PROXY))
+                    self.assertEqual(sockets[0].sendall.call_args.args[0], b"\x05\x01\x00")
+                    self.assertEqual(sockets[-1].sendall.call_args.args[0][-2:], (1194).to_bytes(2, "big"))
+                else:
+                    with self.assertRaises(SystemExit):
+                        socks.verify("127.0.0.1", json.loads(PROXY))
+
+    def test_generation_is_private_and_never_uses_cli_password(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp)
+            addresses = b'[{"addr_info":[{"local":"192.0.2.9","prefixlen":24}]}]'
+            with patch("socks.subprocess.check_output", side_effect=[addresses, b"$6$hash\n"]) as output, \
+                    patch("socks.subprocess.run") as db:
+                previous = os.umask(0o077)
+                try:
+                    socks.create(stage, "198.51.100.10", "ens3")
+                finally:
+                    os.umask(previous)
+            config = (stage / "danted.conf").read_text()
+            info = json.loads((stage / "socks5.json").read_text())
+            self.assertIn("external: ens3", config)
+            self.assertIn("to: 192.0.2.0/24", config)
+            self.assertNotIn("EXIT_NETWORK", config)
+            self.assertNotIn("UPLINK", config)
+            self.assertNotIn("RELAY_IPV4", config)
+            deploy.validate_proxy((stage / "socks5.json").read_bytes(), "198.51.100.10")
+            if info["password"] in config + str(output.call_args.args) + str(db.call_args):
+                self.fail("Private credential escaped the dedicated delivery file")
 
 
 class DeploymentTests(unittest.TestCase):
@@ -120,6 +197,10 @@ for expected in relay exit; do
             deploy.deploy(self.a, self.b)
         self.assertNotIn("ZHVtbXk", output.getvalue())
         self.assertNotIn("<key>", output.getvalue())
+        self.assertNotIn("f"*40, output.getvalue())
+        self.assertNotIn("proxy-"+"0"*10, output.getvalue())
+        self.assertEqual(next(self.home.rglob("socks5.json")).read_bytes(), PROXY)
+        self.assertIn(("relay", "socks-test"), self.events)
         self.assertEqual(self.b.args, ["8.8.8.8", "9.9.9.9", "ens3", "2222"])
         self.assertEqual(self.a.args[2], "")
         self.assertEqual([x for x in self.events if x[1] in ("audit","check","install","export","import","test")],
@@ -138,6 +219,26 @@ for expected in relay exit; do
     def test_check_only(self):
         deploy.deploy(self.a, self.b, check=True)
         self.assertEqual({phase for _, phase in self.events}, {"probe", "route", "upload", "audit"})
+
+    def test_proxy_validation(self):
+        for bad in (b"{}", b"banner" + PROXY, PROXY.replace(b"1080", b"8444"),
+                    PROXY.replace(b"password", b"token")):
+            with self.assertRaises(deploy.Stop):
+                deploy.validate_proxy(bad, "8.8.8.8")
+        self.a.fail = "socks-test"
+        with self.assertRaises(deploy.Stop):
+            deploy.deploy(self.a, self.b)
+        self.assertNotIn(("exit", "test"), self.events)
+
+    def test_existing_vpn_only_pair_is_never_reinstalled(self):
+        self.a.state = self.b.state = "installed"
+        self.a.fail = "verify"
+        with self.assertRaises(deploy.Stop):
+            deploy.deploy(self.a, self.b)
+        self.assertNotIn(("relay", "install"), self.events)
+        self.assertNotIn(("exit", "install"), self.events)
+        self.assertNotIn(("exit", "profile"), self.events)
+        self.assertFalse(list(self.home.iterdir()))
 
     def test_existing_pair(self):
         self.a.state = self.b.state = "installed"
@@ -191,7 +292,7 @@ for expected in relay exit; do
             deploy.deploy(self.a, self.b)
         self.assertNotIn(("exit", "import"), self.events)
         with self.assertRaises(deploy.Stop):
-            deploy.save_profile(PROFILE[:-18])
+            deploy.save_profile(PROFILE[:-18], PROXY)
         self.assertFalse(list(self.home.iterdir()))
 
 

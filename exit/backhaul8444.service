@@ -1,8 +1,8 @@
 [Unit]
 Description=Backhaul 8444 WSS client
-Wants=network-online.target
+Wants=network-online.target socks1080.service
 Requires=vpn8444.service
-After=network-online.target vpn8444.service
+After=network-online.target vpn8444.service socks1080.service
 
 [Service]
 WorkingDirectory=/etc/tunnel8444

@@ -77,7 +77,7 @@ audit() {
 
 packages() {
     local packages=(ca-certificates curl openssl python3 iproute2 iptables nftables util-linux)
-    if [[ $role == exit ]]; then packages+=(openvpn ufw golang-go); fi
+    if [[ $role == exit ]]; then packages+=(openvpn ufw golang-go perl libpam-modules libwrap0); fi
     local absent=() pkg
     for pkg in "${packages[@]}"; do
         if [[ $(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null || :) != installed ]]; then
@@ -140,10 +140,16 @@ verify() {
         grep -qxF "RELAY_IPV4=$relay" "$base/relay.env"
         grep -qxF "EXIT_IPV4=$exit_ip" "$base/relay.env"
         iptables -w -C INPUT -d "$relay" -p tcp --dport 443 ! -s "$exit_ip" -j DROP
-        for port in 443 8444; do
+        grep -Fq "$relay:1080=127.0.0.1:1080" "$base/server.toml" ||
+            stop 'Missing SOCKS mapping. Existing tunnel left running; see SOCKS5.md.'
+        for port in 443 8444 1080; do
             ss -Hltn "sport = :$port" | awk -v endpoint="$relay:$port" '$4==endpoint {ok=1} END{exit !ok}'
         done
     else
+        systemctl is-active --quiet socks1080 && systemctl is-enabled --quiet socks1080 ||
+            stop 'Dedicated SOCKS service missing. Preserve existing tunnels. See SOCKS5.md.'
+        [[ $(ss -Hltn 'sport = :1080' | awk '{print $4}') == 127.0.0.1:1080 ]] ||
+            stop 'Expected SOCKS on loopback only.'
         systemctl is-enabled --quiet vpn8444
         grep -qxF "UPLINK=$uplink" "$base/exit.env"
         [[ $(ss -Hltn 'sport = :1194' | awk '{print $4}') == 127.0.0.1:1194 ]]
@@ -215,6 +221,17 @@ case $mode in
         [[ -z $(ss -Htn state established 'sport = :1194') ]] ||
             stop 'An OpenVPN client is connected. Skipping the live test to preserve it.'
         timeout 85 python3 -B agent-test.py "$relay" "$exit_ip"
+        ;;
+    socks)
+        [[ $role == exit ]] || exit 1
+        file=$base/proxy/socks5.json
+        [[ -f $file && ! -L $file && $(stat -c '%u:%a:%h' "$file") == 0:600:1 ]] ||
+            stop 'Missing private SOCKS login. Never rotate existing credentials automatically.'
+        cat "$file"
+        ;;
+    socks-test)
+        [[ $role == relay ]] || exit 1
+        timeout 65 python3 -B socks.py tunnel "$relay" "$exit_ip"
         ;;
     profile)
         [[ $role == exit ]] || exit 1

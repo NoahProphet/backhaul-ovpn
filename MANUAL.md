@@ -12,14 +12,14 @@ export UPLINK=eth0
 
 ## 1. Check for conflicts and save the baseline
 
-Keep a second SSH session open. Check cloud firewalls, container mappings, reverse proxies, IPv6 listeners and local firewall managers. Stop on overlapping rules, interfaces or ports. Reserve **443/tcp and 8444/tcp on A**, **127.0.0.1:1194/tcp on B**, tun8444 and 10.84.44.0/24. A wildcard TCP listener also occupies loopback. UDP 1194 is independent.
+Keep a second SSH session open. Check cloud firewalls, container mappings, reverse proxies, IPv6 listeners and local firewall managers. Stop on overlapping rules, interfaces or ports. Reserve **443/tcp, 8444/tcp and 1080/tcp on A**, **127.0.0.1:1194/tcp and 127.0.0.1:1080/tcp on B**, tun8444 and 10.84.44.0/24. A wildcard TCP listener also occupies loopback. UDP 1194 is independent.
 
 ```bash
 sudo ss -lntup
 ip -br addr
 ip -4 route show table all
 ip rule
-sudo iptables-save | grep -E '443|8444|1194|MASQUERADE|DNAT' || true
+sudo iptables-save | grep -E '443|8444|1080|1194|MASQUERADE|DNAT' || true
 sudo nft list tables
 sudo ufw status verbose
 systemctl list-unit-files | grep -Ei 'backhaul|openvpn|8444'
@@ -34,7 +34,7 @@ On both hosts, install missing dependencies after reviewing the package transact
 sudo apt-get update
 sudo apt-get install --no-install-recommends ca-certificates curl openssl python3 iproute2 iptables util-linux
 # B only
-sudo apt-get install --no-install-recommends openvpn golang-go ufw
+sudo apt-get install --no-install-recommends openvpn golang-go ufw perl libpam-modules libwrap0
 ```
 
 On each host run the following once. The initial mkdir fails if the directory exists. Check for unit name collisions, including disabled units in other systemd paths, before installing anything.
@@ -66,7 +66,7 @@ sudo install -m 0600 relay/relay.env.example /etc/tunnel8444/relay.env
 sudoedit /etc/tunnel8444/relay.env
 ```
 
-Set both IPs in relay.env. Check that the **German egress** is the allowed source. Permit TCP 443 from that source and TCP 8444 from your clients in the provider firewall. The local filter drops other IPv4 sources on A's dedicated 443 address. The unit removes its own rule on stop. Avoid saving its runtime rule in another persistence mechanism.
+Set both IPs in relay.env. Check that the **German egress** is the allowed source. Permit TCP 443 from that source and TCP 8444 from VPN clients and TCP 1080 only from trusted SOCKS clients in the provider firewall. The local filter drops other IPv4 sources on A's dedicated 443 address. The unit removes its own rule on stop. Avoid saving its runtime rule in another persistence mechanism.
 
 ```bash
 sudo install -m 0644 relay/*.service /etc/systemd/system/
@@ -77,7 +77,7 @@ sudo iptables -S INPUT | grep -- '--dport 443 '
 sudo ss -lntp 'sport = :443'
 ```
 
-Verify a new SSH login. TCP 8444 becomes available after B connects.
+Verify a new SSH login. TCP 8444 and 1080 become available after B connects.
 
 ## 3. Transfer just the trust certificate and shared token
 
@@ -142,8 +142,10 @@ sudo python3 render.py exit "$RELAY_IPV4"
 sudo install -m 0600 exit/vpn.conf.example /etc/tunnel8444/vpn.conf
 sudo install -m 0600 exit/exit.env.example /etc/tunnel8444/exit.env
 sudoedit /etc/tunnel8444/exit.env
+# Build the isolated authenticated proxy once. It refuses to overwrite an existing login.
+sudo bash setup-socks.sh "$RELAY_IPV4" "$UPLINK"
 sudo install -m 0644 exit/*.service /etc/systemd/system/
-sudo systemd-analyze verify /etc/systemd/system/{vpn8444,backhaul8444}.service
+sudo systemd-analyze verify /etc/systemd/system/{vpn8444,socks1080,backhaul8444}.service
 sudo systemctl daemon-reload
 ```
 
@@ -167,6 +169,9 @@ sudo ufw route allow in on tun8444 out on "$UPLINK" from 10.84.44.0/24 to any
 Verify fresh SSH access again. Start the server and inspect its listener before starting the tunnel client.
 
 ```bash
+sudo systemctl enable --now socks1080.service
+sudo ss -lntp 'sport = :1080'
+sudo python3 -B socks.py local
 sudo systemctl enable --now vpn8444.service
 sudo ss -lntp 'sport = :1194'
 ip -4 addr show dev tun8444
@@ -175,6 +180,8 @@ systemctl is-enabled vpn8444 backhaul8444
 ```
 
 ## 5. Verify, issue and maintain
+
+Confirm that only 127.0.0.1:1080 is listening in Germany. Follow [SOCKS verification and secure credential delivery](SOCKS5.md) before opening TCP 1080 at the provider. The dedicated service owns its own password database.
 
 Follow the [path checks](README.md#verify-the-path) and [client procedure](README.md#issue-a-device-profile). The supplied vpn.conf already accepts multiple names under the client prefix. Verify full IPv4 routing and DNS on a device outside both hosts. Confirm the original production services still have their listeners. The Backhaul units discard process output to prevent credential logging. Check unit status, TCP sockets and certificate identity first. Use `sudo journalctl -u vpn8444 -n 30` locally for VPN errors.
 
@@ -190,7 +197,7 @@ Before stopping, record the current listeners and keep an SSH session open. Thes
 On **B · Germany**, confirm `echo "$UPLINK"` still shows the interface you configured in step 1. Stopping vpn8444 removes its dedicated NAT rule.
 
 ```sh
-sudo systemctl disable --now backhaul8444.service vpn8444.service
+sudo systemctl disable --now backhaul8444.service vpn8444.service socks1080.service
 sudo ufw route delete allow in on tun8444 out on "$UPLINK" from 10.84.44.0/24 to any
 ```
 
