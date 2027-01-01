@@ -1,0 +1,25 @@
+[Unit]
+Description=Backhaul 8444 WSS client
+Wants=network-online.target
+Requires=vpn8444.service
+After=network-online.target vpn8444.service
+
+[Service]
+WorkingDirectory=/etc/tunnel8444
+Environment=SSL_CERT_FILE=/etc/tunnel8444/wss.crt
+Environment=SSL_CERT_DIR=/etc/tunnel8444/trust-empty
+ExecStart=/etc/tunnel8444/verified-client -c /etc/tunnel8444/client.toml
+Restart=always
+RestartSec=4
+CapabilityBoundingSet=
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+UMask=0077
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,22 @@
+[Unit]
+Description=OpenVPN TCP loopback for Backhaul 8444
+Wants=network-online.target
+After=network-online.target ufw.service
+
+[Service]
+WorkingDirectory=/etc/tunnel8444
+EnvironmentFile=/etc/tunnel8444/exit.env
+ExecStartPre=/usr/sbin/iptables -w -t nat -A POSTROUTING -s 10.84.44.0/24 -o ${UPLINK} -m comment --comment vpn8444 -j MASQUERADE
+ExecStart=/usr/sbin/openvpn --config /etc/tunnel8444/vpn.conf
+ExecStopPost=-/usr/sbin/iptables -w -t nat -D POSTROUTING -s 10.84.44.0/24 -o ${UPLINK} -m comment --comment vpn8444 -j MASQUERADE
+Restart=on-failure
+RestartSec=4
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_SETUID CAP_SETGID CAP_NET_RAW
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

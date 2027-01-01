@@ -1,0 +1,11 @@
+[Unit]
+Description=Allow only the VPN exit to reach the dedicated WSS listener
+After=network.target netfilter-persistent.service
+Before=backhaul8444.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=/etc/tunnel8444/relay.env
+ExecStart=/usr/sbin/iptables -w -I INPUT 1 -d ${RELAY_IPV4} -p tcp --dport 443 ! -s ${EXIT_IPV4} -j DROP
+ExecStop=/usr/sbin/iptables -w -D INPUT -d ${RELAY_IPV4} -p tcp --dport 443 ! -s ${EXIT_IPV4} -j DROP

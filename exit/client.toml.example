@@ -1,0 +1,8 @@
+[client]
+remote_addr = "RELAY_IPV4:443"
+transport = "wss"
+token = "REPLACE_WITH_SHARED_SECRET"
+connection_pool = 4
+web_port = 0
+sniffer = false
+log_level = "warn"

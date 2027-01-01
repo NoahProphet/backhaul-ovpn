@@ -1,0 +1,26 @@
+local 127.0.0.1
+port 1194
+proto tcp4-server
+dev tun8444
+dev-type tun
+disable-dco
+topology subnet
+server 10.84.44.0 255.255.255.0
+ca ca.crt
+cert server.crt
+key server.key
+tls-crypt tls.key
+dh none
+tls-version-min 1.2
+remote-cert-tls client
+verify-x509-name relay8444-client name-prefix
+data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305
+push "redirect-gateway def1"
+push "dhcp-option DNS 1.1.1.1"
+push "dhcp-option DNS 9.9.9.9"
+keepalive 10 60
+persist-key
+persist-tun
+user nobody
+group nogroup
+verb 3

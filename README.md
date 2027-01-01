@@ -15,6 +15,19 @@ Port 8443 already serves a live Backhaul tunnel through 9443. This deployment ha
 
 This runbook uses RELAY_IPV4 and EXIT_IPV4 for the two public addresses. Keep their values, credentials, private keys and generated profiles outside Git. The examples describe the installed system. Rebuilding the German client also requires the local TLS verification change described below.
 
+## Deploy from the repository
+
+Start with the [manual installation guide](MANUAL.md). It covers the host checks, verified downloads, WSS client build, private key generation, transfer between hosts, firewall setup and startup order.
+
+| Task | A · Iran | B · Germany |
+| --- | --- | --- |
+| Tunnel configuration | [server.toml](relay/server.toml.example) | [client.toml](exit/client.toml.example) |
+| Backhaul unit | [Relay](relay/backhaul8444.service) | [Verified client](exit/backhaul8444.service) |
+| Network policy | [Source filter](relay/relay8444-filter.service) and [addresses](relay/relay.env.example) | [VPN unit with NAT](exit/vpn8444.service) and [uplink](exit/exit.env.example) |
+| VPN endpoint | TCP 8444 on the relay | [OpenVPN server](exit/vpn.conf.example) |
+
+Run [build-backhaul.sh](build-backhaul.sh) as an ordinary user. Run [generate-keys.sh](generate-keys.sh) and [render.py](render.py) separately on each host. Only the WSS public certificate and shared token travel from A to B.
+
 ## Service map
 
 Both hosts run Ubuntu 24.04 LTS on x86-64. The dedicated working directory is `/etc/tunnel8444` (root, 0700), with secret files mode 0600. Unit files live in `/etc/systemd/system/`.

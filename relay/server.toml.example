@@ -1,0 +1,10 @@
+[server]
+bind_addr = "RELAY_IPV4:443"
+transport = "wss"
+token = "REPLACE_WITH_SHARED_SECRET"
+tls_cert = "/etc/tunnel8444/wss.crt"
+tls_key = "/etc/tunnel8444/wss.key"
+web_port = 0
+sniffer = false
+log_level = "warn"
+ports = ["RELAY_IPV4:8444=127.0.0.1:1194"]

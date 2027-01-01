@@ -15,3 +15,17 @@ vpn8444-profiles/
 prior.*
 *.log
 *.bak
+
+*.env
+*.rules
+*.ovpn.*
+*.conf.before-*
+*.toml.*
+!*.toml.example
+*.key.*
+*.token
+backhaul
+verified-client
+__pycache__/
+.keys.*
+.issue.*
