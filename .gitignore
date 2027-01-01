@@ -1,0 +1,17 @@
+*.ovpn
+*.key
+*.crt
+*.csr
+*.pem
+*.p12
+*.pfx
+*.srl
+*.toml
+*.conf
+.env*
+shared
+clients/
+vpn8444-profiles/
+prior.*
+*.log
+*.bak
