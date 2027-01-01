@@ -36,3 +36,4 @@ tunnel8444-import/
 *.ufw
 .keys.*
 .issue.*
+!examples/phone.ovpn.example

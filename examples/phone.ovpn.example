@@ -1,0 +1,30 @@
+# Example only. Use make-client.sh on Germany to get a signed profile.
+# The remote address below is reserved for documentation.
+client
+dev tun
+proto tcp4-client
+remote 192.0.2.10 8444
+nobind
+persist-key
+persist-tun
+remote-cert-tls server
+verify-x509-name relay8444-server name
+tls-version-min 1.2
+data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305
+verb 3
+
+<tls-crypt>
+REPLACE_WITH_TLS_CRYPT_KEY
+</tls-crypt>
+
+<ca>
+REPLACE_WITH_CA_CERTIFICATE
+</ca>
+
+<cert>
+REPLACE_WITH_DEVICE_CERTIFICATE
+</cert>
+
+<key>
+REPLACE_WITH_DEVICE_PRIVATE_KEY
+</key>

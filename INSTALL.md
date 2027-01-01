@@ -1,3 +1,5 @@
+[Installer quick start](installer/README.md) · [Manual setup](README.md#manual-setup)
+
 # Interactive installation
 
 Use [install.sh](install.sh) once on **Iran** and once on **Germany** from the same reviewed checkout. This is a fresh-install workflow for Ubuntu 24.04 amd64 with systemd. The installer refuses an occupied /etc/tunnel8444 or a matching unit. On an already running pair, use the [health checks](README.md#verify-the-path) instead.

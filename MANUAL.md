@@ -96,6 +96,39 @@ sudo openssl s_client -connect "$RELAY_IPV4:443" -verify_ip "$RELAY_IPV4" \
   -verify_return_error -CAfile /etc/tunnel8444/wss.crt </dev/null 2>/dev/null | grep 'Verify return code: 0'
 ```
 
+### Copy with a sudo password
+
+**A · Iran** — stage the two files for your SSH user. The last line prints a temporary folder name. Write down that path. The certificate fingerprint is safe to compare.
+
+```bash
+transfer=$(sudo mktemp -d /tmp/relay8444.XXXXXXXX)
+sudo install -m 0600 -o "$(id -un)" /etc/tunnel8444/{wss.crt,shared} "$transfer/"
+sudo chown "$(id -un)" "$transfer"
+sudo openssl x509 -in /etc/tunnel8444/wss.crt -noout -fingerprint -sha256
+echo "$transfer"
+```
+
+**Your computer** — use a private folder. Replace the usernames, example IPs and temporary folder with your own. The first two SCP commands download the files. The last sends them to Germany.
+
+```sh
+cd ~
+mkdir relay8444-transfer
+cd relay8444-transfer
+scp alice@192.0.2.10:/tmp/relay8444.XXXXXXXX/wss.crt .
+scp alice@192.0.2.10:/tmp/relay8444.XXXXXXXX/shared .
+ssh bob@198.51.100.20 'mkdir -m 0700 ~/relay8444-in'
+scp wss.crt shared bob@198.51.100.20:relay8444-in/
+```
+
+**Germany** — copy the files into the private directory you created in step 1. For the interactive installer use `/root/tunnel8444-import` instead and create it first with `sudo mkdir -m 0700 /root/tunnel8444-import`.
+
+```bash
+sudo install -m 0600 ~/relay8444-in/{wss.crt,shared} /etc/tunnel8444/
+sudo openssl x509 -in /etc/tunnel8444/wss.crt -noout -fingerprint -sha256
+```
+
+Compare the two fingerprints. Remove the temporary copies from the computer, Iran's temporary folder and Germany's private receiving folder after verification. Keep the root-owned originals.
+
 ## 4. Prepare B, the VPN exit
 
 The build pins the v0.7.2 source archive, enables validation in its WSS dialer, and compiles in the relay IPv4. The service restricts Go's trust store to the transferred certificate and an empty directory. The private VPN CA is separate from the WSS certificate.
@@ -147,4 +180,25 @@ Follow the [path checks](README.md#verify-the-path) and [client procedure](READM
 
 Track the 730-day WSS and VPN server certificates and one-year device certificates. Before WSS renewal, stage both old and new public certificates in B's trust file. Restart the dedicated client, rotate A's matching certificate and key, verify the handshake, then retire the old trust entry. Never regenerate the shared token on just one side.
 
-Use the [rollback instructions](README.md#roll-back-only-this-deployment) with the actual uplink. If this install alone enabled forwarding and no later service needs it, remove only the sysctl file you created and restore the recorded value with `sudo sysctl -w net.ipv4.ip_forward=0`. Remove any provider rules added exclusively for this deployment. Keep the dedicated directory until backups and recovery are confirmed.
+For teardown, see [Rollback](#rollback).
+
+
+## Rollback
+
+Before stopping, record the current listeners and keep an SSH session open. These steps disconnect clients on the new tunnel. They leave the original Backhaul and UDP VPN units in place.
+
+On **B · Germany**, confirm `echo "$UPLINK"` still shows the interface you configured in step 1. Stopping vpn8444 removes its dedicated NAT rule.
+
+```sh
+sudo systemctl disable --now backhaul8444.service vpn8444.service
+sudo ufw route delete allow in on tun8444 out on "$UPLINK" from 10.84.44.0/24 to any
+```
+
+On **A · Iran**, stop the WSS listener before removing its source restriction.
+
+```sh
+sudo systemctl disable --now backhaul8444.service
+sudo systemctl stop relay8444-filter.service
+```
+
+If this tunnel alone enabled forwarding, remove the sysctl file you created and restore the previous forwarding value only after checking no other service needs it. If this VPN alone required forwarding, remove the sysctl file you created and restore the old forwarding value. Keep the configuration and keys for recovery. Remove only provider rules added for this deployment.
