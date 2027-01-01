@@ -15,6 +15,16 @@ Port 8443 already serves a live Backhaul tunnel through 9443. This deployment ha
 
 This runbook uses RELAY_IPV4 and EXIT_IPV4 for the two public addresses. Keep their values, credentials, private keys and generated profiles outside Git. The examples describe the installed system. Rebuilding the German client also requires the local TLS verification change described below.
 
+## Interactive installer
+
+For a fresh pair of Ubuntu 24.04 amd64 hosts, run the preflight on **both servers** from the checkout. Choose **1 · Iran** for the relay or **2 · Germany** for the exit. Enter the relay IPv4, Germany's public egress IPv4 and, on Germany, the uplink interface.
+
+```bash
+sudo bash install.sh --check
+```
+
+Once both hosts pass, run `sudo bash install.sh` on Iran, [transfer the two inputs privately](INSTALL.md#3-transfer-the-two-private-deployment-inputs), then run the same installer on Germany. Review the [interactive guide](INSTALL.md) for the firewall assumptions and recovery steps. The installer refuses an existing deployment and leaves occupied ports in place.
+
 ## Deploy from the repository
 
 Start with the [manual installation guide](MANUAL.md). It covers the host checks, verified downloads, WSS client build, private key generation, transfer between hosts, firewall setup and startup order.

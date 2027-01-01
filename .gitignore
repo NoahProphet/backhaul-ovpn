@@ -27,5 +27,12 @@ prior.*
 backhaul
 verified-client
 __pycache__/
+tunnel8444-import/
+*.pids
+*.listeners
+*.endpoints
+*.services
+*.forward
+*.ufw
 .keys.*
 .issue.*
