@@ -13,8 +13,10 @@ shift 2
 for octet in ${relay//./ }; do
     (( 10#$octet <= 255 )) || die 'Invalid IPv4 address.'
 done
-[[ $recipient =~ ^[a-z_][a-z0-9_-]*$ ]] || die 'Invalid account name.'
-[[ $(id -u "$recipient") != 0 ]] || die 'Choose a non-root account.'
+if [[ $recipient != --private ]]; then
+    [[ $recipient =~ ^[a-z_][a-z0-9_-]*$ ]] || die 'Invalid account name.'
+    [[ $(id -u "$recipient") != 0 ]] || die 'Choose a non-root account.'
+fi
 cd /etc/tunnel8444
 exec 9>.issue.lock
 flock -x 9
@@ -90,6 +92,12 @@ for item in tls-crypt:tls.key ca:ca.crt cert:"$work/cert" key:"$work/key"; do
 done
 openvpn --config "$profile" --show-ciphers >/dev/null
 rm "$work/key" "$work/request" "$work/extensions" "$work/req.log"
+if [[ $recipient == --private ]]; then
+    # The coordinator downloads this over pinned SSH without a second copy in a user's home.
+    mv -T "$work" "clients/$name"
+    echo 'Profile stored privately with the issued certificate.'
+    exit 0
+fi
 sudo -u "$recipient" -H bash -c '
     set -euC
     umask 077

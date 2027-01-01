@@ -2,7 +2,13 @@
 
 Your device connects to **Iran on TCP 8444**. Germany opens a WSS tunnel to Iran on **TCP 443**, forwards the connection to OpenVPN at **127.0.0.1:1194**, and provides the IPv4 exit.
 
-**[Interactive installer](installer/README.md)** · **[Detailed manual](MANUAL.md)** · **[Configuration files](#service-map)**
+**[Deploy with an AI agent](AGENTS.md)** · **[Two-host command](DEPLOY.md)** · **[Interactive installer](installer/README.md)** · **[Detailed manual](MANUAL.md)** · **[Configuration files](#service-map)**
+
+Give the agent two trusted SSH connections, **A for Iran** and **B for Germany**. It discovers the addresses and uplink, runs both checks, sets up the tunnel, tests the VPN and saves a private device profile.
+
+```bash
+python3 deploy.py relay-a exit-b
+```
 
 ## Manual setup
 

@@ -57,8 +57,9 @@ dependencies() {
     grep -qx 'ID=ubuntu' /etc/os-release && grep -qx 'VERSION_ID="24.04"' /etc/os-release ||
         die 'This installer targets Ubuntu 24.04. Use MANUAL.md for other systems.'
     python3 -c 'import tomllib'
-    [[ -n ${SUDO_USER:-} && $SUDO_USER != root && $(id -u "$SUDO_USER") != 0 ]] ||
-        die 'Use sudo bash install.sh from an ordinary account for unprivileged builds.'
+    if [[ $(id -u "${SUDO_USER:-root}") == 0 ]]; then
+        command -v systemd-run >/dev/null || die 'Root SSH builds need systemd-run.'
+    fi
     [[ -x /usr/sbin/iptables ]] || die 'Expected /usr/sbin/iptables.'
     if [[ $role == exit ]]; then
         [[ -x /usr/sbin/openvpn ]] || die 'Expected /usr/sbin/openvpn.'
@@ -147,8 +148,22 @@ cleanup() {
 }
 
 build() {
-    # Never compile downloaded code as root. The build directory belongs to the invoking user.
+    # Root SSH has no ordinary invoking account. Use a disposable systemd user.
     stage=$(mktemp -d /var/tmp/tunnel8444.XXXXXXXX)
+    if [[ $(id -u "${SUDO_USER:-root}") == 0 ]]; then
+        systemd-run --quiet --collect --wait --pipe --expand-environment=no -p DynamicUser=yes -p PrivateTmp=yes \
+            -p NoNewPrivileges=yes -p Nice=10 -p ProtectHome=yes -p UMask=0077 \
+            /bin/bash -c '
+                set -eu
+                export HOME=$(mktemp -d) GOMAXPROCS=2
+                cd "$HOME"
+                cat > build-backhaul.sh
+                bash build-backhaul.sh "$1" "$2" >&2
+                cat "$3"
+            ' bash "$role" "$relay_ip" "$binary" < build-backhaul.sh > "$stage/$binary"
+        [[ -s $stage/$binary ]] || die 'Empty build output.'
+        return
+    fi
     install -m 0500 build-backhaul.sh "$stage/build-backhaul.sh"
     chown "$SUDO_USER" "$stage" "$stage/build-backhaul.sh"
     runuser -u "$SUDO_USER" -- env GOMAXPROCS=2 nice -n 10 bash -c 'cd "$1" || exit 1; exec bash build-backhaul.sh "$2" "$3"' \
@@ -165,7 +180,11 @@ prepare() {
     systemctl list-units --type=service --state=running --no-legend > "$base/prior.services"
     iptables-save > "$base/prior.rules"
     sysctl -n net.ipv4.ip_forward > "$base/prior.forward"
-    runuser -u "$SUDO_USER" -- cat "$stage/$binary" > "$base/$binary"
+    if [[ $(id -u "${SUDO_USER:-root}") == 0 ]]; then
+        cp "$stage/$binary" "$base/$binary"
+    else
+        runuser -u "$SUDO_USER" -- cat "$stage/$binary" > "$base/$binary"
+    fi
     chmod 0755 "$base/$binary"
     if [[ $role == relay ]]; then
         printf 'RELAY_IPV4=%s\nEXIT_IPV4=%s\n' "$relay_ip" "$exit_ip" > "$base/relay.env"

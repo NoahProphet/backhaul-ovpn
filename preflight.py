@@ -77,7 +77,7 @@ def check_backhaul(role):
                         f"Backhaul PID {proc.name} reserves port {number}.")
 
 
-def check_firewall(role):
+def check_firewall(role, bootstrap=False):
     rules = run("iptables-save")
     require("vpn8444" not in rules and "tun8444" not in rules and "10.84.44." not in rules,
             "Existing firewall rule references the requested VPN.")
@@ -96,11 +96,14 @@ def check_firewall(role):
                     if int(bounds[0]) <= port <= int(bounds[-1]):
                         raise SystemExit(f"Review existing {line.split()[1]} rule for TCP {port}.")
     if role == "relay":
-        require(":INPUT ACCEPT " in rules, "Relay requires an ACCEPT input policy.")
+        require(":INPUT ACCEPT " in rules or
+                (":INPUT " not in rules and run("iptables", "-S", "INPUT").startswith("-P INPUT ACCEPT")),
+                "Relay requires an ACCEPT input policy.")
         require(not Path("/etc/ufw/ufw.conf").exists() or
                 "ENABLED=yes" not in Path("/etc/ufw/ufw.conf").read_text(),
                 "Relay template requires inactive UFW.")
-    else:
+    elif not bootstrap or (Path("/etc/ufw/ufw.conf").is_file() and
+                           "ENABLED=yes" in Path("/etc/ufw/ufw.conf").read_text()):
         require(run("ufw", "status").startswith("Status: active"), "Exit needs active UFW.")
         require("tun8444" not in run("ufw", "status", "numbered"), "Existing UFW route.")
         require("10.84.44." not in Path("/etc/ufw/user.rules").read_text(),
@@ -139,6 +142,8 @@ def main():
     parser.add_argument("relay_ip", type=address)
     parser.add_argument("exit_ip", type=address)
     parser.add_argument("uplink", nargs="?", default="")
+    parser.add_argument("--before-bootstrap", action="store_true",
+                        help="Initial inventory only. Recheck all prerequisites after host preparation.")
     args = parser.parse_args()
     require(args.relay_ip != args.exit_ip, "Use two different host addresses.")
     units = ["backhaul8444", "relay8444-filter" if args.role == "relay" else "vpn8444"]
@@ -154,7 +159,9 @@ def main():
     check_sockets(args.role)
     check_backhaul(args.role)
     check_containers(args.role)
-    check_firewall(args.role)
+    if not args.before_bootstrap or all(Path("/usr/sbin", tool).exists()
+                                        for tool in ("iptables-save", "nft")):
+        check_firewall(args.role, args.before_bootstrap)
     addresses = json.loads(run("ip", "-j", "-4", "addr", "show"))
     local = {item["local"] for link in addresses for item in link["addr_info"]}
     if args.role == "relay":
@@ -165,7 +172,7 @@ def main():
                 "Invalid uplink interface name.")
         require(Path("/dev/net/tun").is_char_device(), "Missing TUN character device.")
         require(not Path("/sys/class/net/tun8444").exists(), "tun8444 already exists.")
-        require(Path("/proc/sys/net/ipv4/ip_forward").read_text().strip() == "1",
+        require(args.before_bootstrap or Path("/proc/sys/net/ipv4/ip_forward").read_text().strip() == "1",
                 "Forwarding is off. Review the manual forwarding step before proceeding.")
         check_routes(json.loads(run("ip", "-j", "-4", "route", "show", "table", "all")))
         for dst in (args.relay_ip, "1.1.1.1"):
