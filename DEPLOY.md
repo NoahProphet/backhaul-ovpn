@@ -33,9 +33,13 @@ The second command is the deployment authorization. It runs unattended. It print
 
 Germany installs the dependencies, creates one dedicated proxy login, and checks authentication before starting the WSS client. The coordinator saves **socks5.json** next to **device01.ovpn** in the private workstation folder. It passes the login over SSH in memory to a transient test on Iran. That test connects to Iran's public IPv4 listener, checks anonymous and bad-password denial, confirms that loopback access is blocked and checks Germany's exit IPv4 over HTTPS. This does not test a phone's provider ACL. Test from the intended client as well. See [SOCKS5 settings](SOCKS5.md).
 
+## Proxy accounts on Germany
+
+The exit installs the root-owned [socksuser](socksuser) command. A verified existing pair can receive this helper on a full run. `--check` never installs it. An unrelated executable at the destination stops installation. See [list, add and revoke](SOCKS5.md#manage-users).
+
 ## Repeating a run
 
-A matching installed pair with both services is checked without reinstalling. The coordinator reuses the saved SOCKS login and the dedicated device01 certificate and profile stored privately in Germany's issuance directory. Use [make-client.sh](make-client.sh) for another device. Disconnect active TCP VPN clients before repeating the live test, or use `--check` for service checks only.
+A matching installed pair with both services is checked without reinstalling. If the initial login was revoked with `socksuser`, the runner preserves the user database, skips the SOCKS device file and test, and reports the skip. It does not create replacement passwords. Otherwise it reuses the initial login. It also reuses the dedicated device01 certificate and profile stored privately in Germany's issuance directory. Use [make-client.sh](make-client.sh) for another device. Disconnect active TCP VPN clients before repeating the live test, or use `--check` for service checks only.
 
 Older VPN-only pairs, mixed, incomplete or incompatible installations stop for review. Each host's installer handles its own startup rollback. Successful earlier stages, packages, network prerequisites and restricted recovery files can remain after a later failure. Read [recovery](INSTALL.md#conflict-and-failure-behavior) and [rollback](MANUAL.md#rollback) before retrying. Never delete an existing CA just to retry.
 

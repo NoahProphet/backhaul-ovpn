@@ -78,6 +78,7 @@ sudo systemctl daemon-reload
 sudo ufw route allow in on tun8444 out on "$UPLINK" from 10.84.44.0/24 to any
 sudo systemctl enable --now socks1080.service
 sudo python3 -B socks.py local
+sudo bash install-socksuser.sh
 sudo systemctl enable --now vpn8444.service
 sudo systemctl enable --now backhaul8444.service
 ```
@@ -85,6 +86,16 @@ sudo systemctl enable --now backhaul8444.service
 ## Use SOCKS5
 
 For automatic installs, open the private `socks5.json` saved next to `device01.ovpn`. For manual installs, [download the login privately](SOCKS5.md#retrieve-the-login). Choose SOCKS5, Iran's IPv4, TCP **1080**, password authentication and remote DNS. You can connect without OpenVPN.
+
+### Manage proxy users on Germany
+
+```bash
+sudo socksuser list
+sudo socksuser add alice
+sudo socksuser revoke alice
+```
+
+Add prompts privately for the password twice. Revoke blocks new logins. [Install the command on an older server or manage the first login](SOCKS5.md#manage-users).
 
 ## Issue a device profile
 

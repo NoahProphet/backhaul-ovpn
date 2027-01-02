@@ -66,6 +66,8 @@ sudo rm -- /root/tunnel8444-import/shared /root/tunnel8444-import/wss.crt
 sudo rmdir /root/tunnel8444-import
 ```
 
+Germany installs [socksuser](SOCKS5.md#manage-users) for ongoing account administration. Run `sudo socksuser list` over SSH on Germany. Issuing accounts does not restart the tunnel.
+
 ## Conflict and failure behavior
 
 * The confirmation gate precedes downloads and server changes. The installer checks again after the build and creates unit paths exclusively. Do not run competing maintenance operations during installation.

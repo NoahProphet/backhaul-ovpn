@@ -1,0 +1,160 @@
+#!/usr/bin/python3 -I
+"""Manage the private PAM userdb belonging to socks1080, without restarting it."""
+import argparse
+import fcntl
+import getpass
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import warnings
+
+DATABASES = (Path("/etc/socks1080/users.db"), Path("/etc/tunnel8444/proxy/accounts.db"))
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
+
+# DB_File uses the same Berkeley DB hash format as the initial provisioner.
+# Passwords never appear in argv, the environment or the helper's output.
+DB = r"""
+use strict;
+use Fcntl;
+my ($path, $action, $name) = @ARGV;
+my %accounts;
+tie %accounts, 'DB_File', $path, ($action eq 'list' ? O_RDONLY : O_RDWR), 0600, $DB_HASH
+    or die "open";
+if ($action eq 'list') {
+    for my $user (sort keys %accounts) {
+        die "invalid key" unless $user =~ /\A[A-Za-z0-9][A-Za-z0-9_-]{0,31}\z/;
+        print "$user\n";
+    }
+} elsif ($action eq 'add') {
+    die "duplicate" if exists $accounts{$name};
+    my $hash = <STDIN>; chomp $hash;
+    die "invalid hash" unless $hash =~ /^\$6\$/;
+    $accounts{$name} = $hash;
+} elsif ($action eq 'revoke') {
+    die "missing" unless exists $accounts{$name};
+    delete $accounts{$name};
+} else { die "unknown operation"; }
+untie %accounts;
+"""
+
+
+def fail(message):
+    raise SystemExit("socksuser: " + message)
+
+
+def private_file(path):
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600:
+        fail("Expected a private root-owned regular file (0600).")
+
+
+def database():
+    found = [path for path in DATABASES if path.exists() or path.is_symlink()]
+    if len(found) != 1:
+        fail("Expected exactly one private SOCKS database. Check socks1080.service.")
+    path = found[0]
+    directory = path.parent.lstat()
+    if (path.resolve() != path or directory.st_uid or not stat.S_ISDIR(directory.st_mode)
+            or stat.S_IMODE(directory.st_mode) != 0o700):
+        fail("Expected a root-owned private directory (0700), without symlinks.")
+    private_file(path)
+    return path
+
+
+def access(path, action="list", name="", hashed=b""):
+    result = subprocess.run(["/usr/bin/perl", "-MDB_File", "-e", DB, str(path), action, name],
+                            input=hashed, capture_output=True, timeout=15)
+    if result.returncode:
+        fail("Database operation failed. Check DB_File and permissions.")
+    return result.stdout.decode("ascii").splitlines()
+
+
+def hash_password():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        password = getpass.getpass("New SOCKS5 password: ")
+        again = getpass.getpass("Repeat password: ")
+    if password != again:
+        fail("Passwords do not match.")
+    if not password.isascii() or not password.isprintable() or not 16 <= len(password) <= 128:
+        fail("Use 16–128 printable ASCII characters.")
+    result = subprocess.run(["/usr/bin/openssl", "passwd", "-6", "-stdin"],
+                            input=(password + "\n").encode(), capture_output=True, timeout=15)
+    if result.returncode or not result.stdout.startswith(b"$6$"):
+        fail("Could not hash password.")
+    return result.stdout
+
+
+def manage(path, action, name):
+    # Lock a stable directory inode, not the database inode replaced below.
+    directory = os.open(path.parent, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        private_file(path)
+        users = set(access(path))
+        if action == "list":
+            for user in sorted(users):
+                print(user)
+            return
+        if action == "add" and name in users:
+            fail("User already exists. No password changed.")
+        if action == "revoke" and name not in users:
+            fail("Unknown user. Nothing changed.")
+        if action not in ("add", "revoke") or not NAME.fullmatch(name):
+            fail("Invalid operation or username.")
+        saved = path.parent / "socks5.json"
+        original = False
+        if action == "revoke" and (saved.exists() or saved.is_symlink()):
+            private_file(saved)
+            original = json.loads(saved.read_bytes())["username"] == name
+        hashed = hash_password() if action == "add" else b""
+        with tempfile.TemporaryDirectory(dir=path.parent, prefix=".accounts-") as work:
+            copy = Path(work) / path.name
+            shutil.copyfile(path, copy)
+            copy.chmod(0o600)
+            access(copy, action, name, hashed)
+            expected = users | {name} if action == "add" else users - {name}
+            if set(access(copy)) != expected:
+                fail("Database verification failed. Preserving original accounts.")
+            with copy.open("rb") as file:
+                os.fsync(file.fileno())
+            os.replace(copy, path)
+            os.fsync(directory)
+        if original:
+            # No later run may export the revoked device's login or reissue it silently.
+            saved.unlink()
+            (path.parent / "initial.revoked").touch(mode=0o600)
+            print("Original login revoked. Saved credentials removed from Germany.")
+        print("User added." if action == "add" else "Login revoked. Established connections can continue.")
+    finally:
+        os.close(directory)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("list", "add", "revoke"))
+    parser.add_argument("username", nargs="?")
+    args = parser.parse_args()
+    if args.action == "list":
+        if args.username is not None:
+            parser.error("Use socksuser list")
+    elif not NAME.fullmatch(args.username or ""):
+        parser.error("Use 1–32 ASCII letters, digits, _ or -, starting with a letter or digit.")
+    if os.geteuid() != 0:
+        fail("Run with sudo on Germany.")
+    os.umask(0o077)
+    manage(database(), args.action, args.username)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, EOFError, ValueError, KeyError, TypeError, KeyboardInterrupt,
+            subprocess.SubprocessError, getpass.GetPassWarning):
+        fail("Account operation interrupted. Check the user list and private files before retrying.")

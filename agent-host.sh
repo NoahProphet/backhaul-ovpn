@@ -222,9 +222,17 @@ case $mode in
             stop 'An OpenVPN client is connected. Skipping the live test to preserve it.'
         timeout 85 python3 -B agent-test.py "$relay" "$exit_ip"
         ;;
+    accounts)
+        [[ $role == exit ]] || exit 1
+        bash install-socksuser.sh
+        ;;
     socks)
         [[ $role == exit ]] || exit 1
         file=$base/proxy/socks5.json
+        if [[ -f $base/proxy/initial.revoked && ! -e $file && ! -L $file ]]; then
+            printf 'REVOKED\n'
+            exit 0
+        fi
         [[ -f $file && ! -L $file && $(stat -c '%u:%a:%h' "$file") == 0:600:1 ]] ||
             stop 'Missing private SOCKS login. Never rotate existing credentials automatically.'
         cat "$file"

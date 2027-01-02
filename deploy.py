@@ -21,7 +21,7 @@ FILES = (
     "relay/server.toml.example", "relay/relay8444-filter.service", "relay/backhaul8444.service",
     "exit/client.toml.example", "exit/vpn.conf.example", "exit/backhaul8444.service",
     "exit/vpn8444.service", "exit/socks1080.service", "exit/socks1080.conf.example",
-    "exit/socks1080.pam.example", "setup-socks.sh", "socks.py",
+    "exit/socks1080.pam.example", "setup-socks.sh", "socks.py", "install-socksuser.sh", "socksuser",
 )
 PROBE = r"""
 import json, sys
@@ -183,8 +183,9 @@ def save_profile(data, proxy):
     try:
         with profile.open("xb") as file:
             file.write(data)
-        with (folder / "socks5.json").open("xb") as file:
-            file.write(proxy)
+        if proxy is not None:
+            with (folder / "socks5.json").open("xb") as file:
+                file.write(proxy)
     except BaseException:
         (folder / "socks5.json").unlink(missing_ok=True)
         profile.unlink(missing_ok=True)
@@ -231,14 +232,22 @@ def deploy(a, b, check=False):
     if check:
         print("Existing pair passed service, routing and WSS checks.")
         return
+    if state == "installed":
+        b.call("accounts")
     login = b.call("socks", private=True)
-    validate_proxy(login, a.args[0])
+    if login == b"REVOKED\n":
+        login = None
+    else:
+        validate_proxy(login, a.args[0])
     path = save_profile(b.call("profile", private=True), login)
     print(f"Private profile: {path}", flush=True)
-    print(f"Private SOCKS5 settings: {path.with_name('socks5.json')}", flush=True)
-    a.call("socks-test", login, private=True)
-    del login
-    print("Verified SOCKS5 via Iran: required login, private-target denial and public IPv4 egress.")
+    if login is None:
+        print("Original proxy login intentionally revoked. Preserved managed logins; SOCKS test skipped.")
+    else:
+        print(f"Private SOCKS5 settings: {path.with_name('socks5.json')}", flush=True)
+        a.call("socks-test", login, private=True)
+        del login
+        print("Verified SOCKS5 via Iran: required login, private-target denial and public IPv4 egress.")
     b.call("test")
     print("Verified OpenVPN through the relay, DNS and German IPv4 egress.")
 

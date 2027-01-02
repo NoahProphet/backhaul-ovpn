@@ -172,6 +172,8 @@ Verify fresh SSH access again. Start the server and inspect its listener before 
 sudo systemctl enable --now socks1080.service
 sudo ss -lntp 'sport = :1080'
 sudo python3 -B socks.py local
+sudo bash install-socksuser.sh
+sudo socksuser list
 sudo systemctl enable --now vpn8444.service
 sudo ss -lntp 'sport = :1194'
 ip -4 addr show dev tun8444
@@ -180,6 +182,8 @@ systemctl is-enabled vpn8444 backhaul8444
 ```
 
 ## 5. Verify, issue and maintain
+
+Use [socksuser on Germany](SOCKS5.md#manage-users) to issue or revoke separate logins. Keep the command installed while you retain the proxy database.
 
 Confirm that only 127.0.0.1:1080 is listening in Germany. Follow [SOCKS verification and secure credential delivery](SOCKS5.md) before opening TCP 1080 at the provider. The dedicated service owns its own password database.
 

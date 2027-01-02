@@ -13,6 +13,7 @@ service=backhaul8444.service
 network=10.84.44.0/24
 stage=
 created=()
+helper=/usr/local/sbin/socksuser
 extra=()
 owned_dir=false
 route_added=false
@@ -78,6 +79,10 @@ preflight() {
         [[ ! -e $units/$name && ! -L $units/$name && ! -L $units/multi-user.target.wants/$name ]] ||
             die "Reserved unit path already exists for $name."
     done
+    if [[ $role == exit ]]; then
+        [[ ! -e $helper && ! -L $helper ]] && ! command -v socksuser >/dev/null ||
+            die 'Existing socksuser command. Keep it in place and inspect before installation.'
+    fi
     python3 preflight.py "$role" "$relay_ip" "$exit_ip" "$uplink"
 }
 
@@ -254,6 +259,8 @@ activate() {
         systemctl start socks1080.service
         wait_for listening 127.0.0.1 1080
         python3 -B socks.py local
+        bash install-socksuser.sh
+        created+=("$helper")
         wait_for listening 127.0.0.1 1194
         ip -4 route show dev tun8444 | grep -F "$network" >/dev/null
         iptables -w -t nat -C POSTROUTING -s "$network" -o "$uplink" -m comment --comment vpn8444 -j MASQUERADE

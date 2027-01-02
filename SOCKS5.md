@@ -22,7 +22,7 @@ In **v2rayN for Windows**, choose **Servers → Add [SOCKS]**, enter these value
 
 ## Retrieve the login
 
-**Automatic two-host install:** use the private local `socks5.json` next to `device01.ovpn`. The two files are independent. The login remains valid on repeat deployments. The JSON is a private settings file. Enter the fields separately in your app. [See the shape with dummy values](examples/socks5.json.example).
+**Automatic two-host install:** use the private local `socks5.json` next to `device01.ovpn`. The two files are independent. Repeat deployments preserve the login unless you revoke it. The JSON is a private settings file. Enter the fields separately in your app. [See the shape with dummy values](examples/socks5.json.example).
 
 **Manual or interactive install:** on Germany, copy the file to your own SSH account once. Stop if that name already exists. The following commands never print the password.
 
@@ -39,6 +39,34 @@ scp exit-b:socks5.json .
 ```
 
 Open the file privately. After successful transfer, remove the temporary copy on Germany with `rm -- "$HOME/socks5.json"`. Keep the original root-owned copy under /etc/tunnel8444/proxy. Avoid putting the password in a URL, shell history, chat or screenshots.
+
+## Manage users
+
+SSH into **Germany**. New deployments install [socksuser](socksuser) in `/usr/local/sbin`. Run these commands separately.
+
+| Command | Result |
+| --- | --- |
+| `sudo socksuser list` | Shows usernames only. |
+| `sudo socksuser add alice` | Asks for a new password twice with typing hidden. Refuses duplicate names. |
+| `sudo socksuser revoke alice` | Removes Alice's login. New authentication attempts fail immediately. |
+
+Give each person a different name. Use 1–32 letters, digits, hyphens or underscores, starting with a letter or digit. Choose a unique password of 16–128 printable ASCII characters. Use a password manager and transfer credentials privately. All users share Iran's IP and port 1080. They need no Linux account or OpenVPN certificate.
+
+**To change a password**, revoke the username and add it again. Keep the two commands separate. Revocation affects future logins. Existing TCP sessions can continue. If an immediate disconnect is required, `sudo systemctl restart socks1080` disconnects **all** proxy users.
+
+**Original generated user:** revoking the user named in Germany’s `socks5.json` removes the server copy and records `initial.revoked`. Files already downloaded keep the old password and should be deleted. Repeat deployments preserve the revocation, deliver OpenVPN independently and skip the SOCKS credential test. Manually added logins stay private. Test them with the curl prompt below.
+
+### Add the command to an existing proxy
+
+In the repo on Germany run:
+
+```bash
+git pull --ff-only
+sudo bash install-socksuser.sh
+sudo socksuser list
+```
+
+The [installer](install-socksuser.sh) checks the private database and installs only the command. No service reload or VPN interruption is needed. It recognizes the original `/etc/socks1080/users.db` and the repo’s `/etc/tunnel8444/proxy/accounts.db`. It refuses missing or ambiguous databases and unrelated commands. It never writes to the system password database. Account updates are serialized and replace a verified 0600 copy atomically.
 
 ## Verify the tunnel
 

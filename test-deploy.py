@@ -240,6 +240,22 @@ for expected in relay exit; do
         self.assertNotIn(("exit", "profile"), self.events)
         self.assertFalse(list(self.home.iterdir()))
 
+    def test_account_tool_and_revoked_initial_login(self):
+        self.assertIn("socksuser", deploy.FILES)
+        self.assertIn("install-socksuser.sh", deploy.FILES)
+        self.a.state = self.b.state = "installed"
+        call = self.b.call
+        self.b.call = lambda action, *a, **kw: b"REVOKED\n" if action == "socks" else call(action, *a, **kw)
+        with redirect_stdout(io.StringIO()) as output:
+            deploy.deploy(self.a, self.b)
+        self.assertIn(("exit", "accounts"), self.events)
+        self.assertNotIn(("relay", "socks-test"), self.events)
+        self.assertNotIn(("exit", "install"), self.events)
+        self.assertNotIn("socks5.json", output.getvalue())
+        self.assertNotIn("Verified SOCKS5", output.getvalue())
+        self.assertFalse(list(self.home.rglob("socks5.json")))
+        self.assertEqual(next(self.home.rglob("*.ovpn")).read_bytes(), PROFILE)
+
     def test_existing_pair(self):
         self.a.state = self.b.state = "installed"
         deploy.deploy(self.a, self.b, check=True)

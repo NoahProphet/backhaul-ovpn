@@ -95,6 +95,10 @@ check_baseline() { :; }
 listening() { echo "listener $*" >> "$scratch/events"; }
 connected() { :; }
 python3() { [[ $* == '-B socks.py local' ]]; }
+bash() {
+    [[ $* == install-socksuser.sh ]] || return 1
+    echo 'account helper installed' >> "$scratch/events"
+}
 sleep() { :; }
 ip() { echo '10.84.44.0/24 dev tun8444'; }
 iptables() {
@@ -110,7 +114,10 @@ for role in relay exit; do
     ( prepare; activate )
     [[ -s $units/backhaul8444.service && -s $units/$dependency ]]
     grep -qx "start $dependency" "$scratch/events"
-    if [[ $role == exit ]]; then rm -- "$units/socks1080.service"; fi
+    if [[ $role == exit ]]; then
+        grep -qx 'account helper installed' "$scratch/events"
+        rm -- "$units/socks1080.service"
+    fi
     rm -- "$units/backhaul8444.service" "$units/$dependency"
     rmdir "$base"
 done

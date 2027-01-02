@@ -116,7 +116,9 @@ if __name__ == "__main__":
         if mode == "create":
             create(Path(args[0]), args[1], args[2])
         elif mode == "local":
-            verify("127.0.0.1", json.loads(Path("/etc/tunnel8444/proxy/socks5.json").read_bytes()))
+            file = Path("/etc/tunnel8444/proxy/socks5.json")
+            require(file.exists(), "Initial login unavailable. Test with a managed login per SOCKS5.md.")
+            verify("127.0.0.1", json.loads(file.read_bytes()))
         elif mode == "tunnel":
             relay, expected = args
             account = json.load(sys.stdin)

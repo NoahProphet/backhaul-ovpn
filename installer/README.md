@@ -61,9 +61,10 @@ Select **2**, enter both IPs and the uplink, then type **INSTALL**. Germany chec
 sudo bash install.sh
 systemctl is-active vpn8444 socks1080 backhaul8444
 sudo python3 -B socks.py local
+sudo socksuser list
 sudo ss -lntp '( sport = :1194 or sport = :1080 )'
 ```
 
-Expect three active services and TCP 1194 and 1080 on loopback. [Get your SOCKS5 login](../SOCKS5.md#retrieve-the-login). On Iran, check `sudo ss -lntp '( sport = :8444 or sport = :1080 )'`. Then [issue the first profile](../README.md#issue-a-device-profile), [test the exit IP](../README.md#verify-the-path) and [remove the temporary copies](../INSTALL.md#4-install-germany-and-verify).
+[Manage users](../SOCKS5.md#manage-users) with `sudo socksuser add alice` or `sudo socksuser revoke alice` on Germany. Expect three active services and TCP 1194 and 1080 on loopback. [Get your SOCKS5 login](../SOCKS5.md#retrieve-the-login). On Iran, check `sudo ss -lntp '( sport = :8444 or sport = :1080 )'`. Then [issue the first profile](../README.md#issue-a-device-profile), [test the exit IP](../README.md#verify-the-path) and [remove the temporary copies](../INSTALL.md#4-install-germany-and-verify).
 
 If startup fails, the installer attempts to undo changes on that host and keeps the private files for inspection. Check [recovery](../INSTALL.md#conflict-and-failure-behavior) before retrying.
